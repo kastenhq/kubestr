@@ -28,6 +28,7 @@ import (
 	"github.com/kastenhq/kubestr/pkg/fio"
 	"github.com/kastenhq/kubestr/pkg/kubestr"
 	"github.com/spf13/cobra"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 var (
@@ -74,6 +75,7 @@ var (
 	csiCheckRunAsUser           int64
 	csiCheckCleanup             bool
 	csiCheckSkipCFSCheck        bool
+	csiCheckPVCSize             string
 	csiCheckCmd                 = &cobra.Command{
 		Use:   "csicheck",
 		Short: "Runs the CSI snapshot restore check",
@@ -82,7 +84,15 @@ var (
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			return CSICheck(ctx, output, outfile, namespace, storageClass, csiCheckVolumeSnapshotClass, csiCheckRunAsUser, containerImage, csiCheckCleanup, csiCheckSkipCFSCheck)
+			var size *resource.Quantity
+			if cmd.Flags().Changed("pvc-size") {
+				q, err := resource.ParseQuantity(csiCheckPVCSize)
+				if err != nil || q.Sign() <= 0 {
+					return fmt.Errorf("invalid PVC size %q: expected a positive Kubernetes quantity", csiCheckPVCSize)
+				}
+				size = &q
+			}
+			return runCSICheck(ctx, output, outfile, namespace, storageClass, csiCheckVolumeSnapshotClass, csiCheckRunAsUser, containerImage, csiCheckCleanup, csiCheckSkipCFSCheck, size)
 		},
 	}
 
@@ -217,6 +227,7 @@ func init() {
 	fioCmd.Flags().StringVarP(&containerImage, "image", "i", "", "The container image used to create a pod.")
 
 	rootCmd.AddCommand(csiCheckCmd)
+	csiCheckCmd.Flags().StringVar(&csiCheckPVCSize, "pvc-size", "1Gi", "Storage requested for the CSI snapshot test PVC.")
 	csiCheckCmd.Flags().StringVarP(&storageClass, "storageclass", "s", "", "The name of a Storageclass. (Required)")
 	_ = csiCheckCmd.MarkFlagRequired("storageclass")
 	csiCheckCmd.Flags().StringVarP(&csiCheckVolumeSnapshotClass, "volumesnapshotclass", "v", "", "The name of a VolumeSnapshotClass. (Required)")
@@ -367,6 +378,19 @@ func CSICheck(ctx context.Context, output, outfile,
 	cleanup bool,
 	skipCFScheck bool,
 ) error {
+	return runCSICheck(ctx, output, outfile, namespace, storageclass, volumesnapshotclass, runAsUser, containerImage, cleanup, skipCFScheck, nil)
+}
+
+func runCSICheck(ctx context.Context, output, outfile,
+	namespace string,
+	storageclass string,
+	volumesnapshotclass string,
+	runAsUser int64,
+	containerImage string,
+	cleanup bool,
+	skipCFScheck bool,
+	pvcSize *resource.Quantity,
+) error {
 	testName := "CSI checker test"
 	kubecli, err := kubestr.LoadKubeCli()
 	if err != nil {
@@ -391,6 +415,7 @@ func CSICheck(ctx context.Context, output, outfile,
 		ContainerImage:      containerImage,
 		Cleanup:             cleanup,
 		SkipCFSCheck:        skipCFScheck,
+		PVCSize:             pvcSize,
 	})
 	if err != nil {
 		result = kubestr.MakeTestOutput(testName, kubestr.StatusError, err.Error(), csiCheckResult)

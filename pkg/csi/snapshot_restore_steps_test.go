@@ -970,3 +970,50 @@ func (s *CSITestSuite) TestValidateData(c *C) {
 		c.Check(err, tc.errChecker)
 	}
 }
+
+func (s *CSITestSuite) TestCSICheckPVCSize(c *C) {
+	ctx := context.Background()
+	requested := resource.MustParse("10Gi")
+	smaller := resource.MustParse("5Gi")
+	larger := resource.MustParse("20Gi")
+
+	for _, tc := range []struct {
+		restore     bool
+		restoreSize *resource.Quantity
+		want        *resource.Quantity
+	}{
+		{false, nil, &requested},
+		{true, nil, &requested},
+		{true, &smaller, &requested},
+		{true, &larger, &larger},
+	} {
+		ctrl := gomock.NewController(c)
+		ops := mocks.NewMockApplicationCreator(ctrl)
+		steps := &snapshotRestoreSteps{createAppOps: ops}
+		args := &types.CSISnapshotRestoreArgs{
+			StorageClass: "sc",
+			Namespace:    "ns",
+			PVCSize:      &requested,
+		}
+
+		ops.EXPECT().CreatePVC(gomock.Any(), gomock.Any()).
+			Do(func(_ context.Context, pvc *types.CreatePVCArgs) {
+				c.Assert(pvc.RestoreSize, NotNil)
+				c.Check(pvc.RestoreSize.Cmp(*tc.want), Equals, 0)
+			}).Return(nil, fmt.Errorf("create pvc error"))
+
+		if tc.restore {
+			snapshot := &snapv1.VolumeSnapshot{
+				Status: &snapv1.VolumeSnapshotStatus{
+					RestoreSize: tc.restoreSize,
+				},
+			}
+			_, _, err := steps.RestoreApplication(ctx, args, snapshot)
+			c.Check(err, NotNil)
+		} else {
+			_, _, err := steps.CreateApplication(ctx, args, "test")
+			c.Check(err, NotNil)
+		}
+		ctrl.Finish()
+	}
+}

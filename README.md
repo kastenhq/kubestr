@@ -42,6 +42,8 @@ Blogs
 
 ### To check a CSI drivers snapshot and restore capabilities -
 - Run `./kubestr csicheck -s <storage class> -v <volume snapshot class>`
+- For storage classes with a minimum volume size, use `--pvc-size 10Gi` (default `1Gi`).
+  The restored PVC uses the larger of the requested size and the snapshot's restore size.
 
 ### To check if a StorageClass supports a block mount -
 - Run `./kubestr blockmount -s StorageClass`

@@ -12,6 +12,7 @@ import (
 )
 
 type CSISnapshotRestoreArgs struct {
+	PVCSize               *resource.Quantity
 	StorageClass          string
 	VolumeSnapshotClass   string
 	Namespace             string
