@@ -170,6 +170,7 @@ func (s *snapshotRestoreSteps) ValidateArgs(ctx context.Context, args *types.CSI
 func (s *snapshotRestoreSteps) CreateApplication(ctx context.Context, args *types.CSISnapshotRestoreArgs, genString string) (*v1.Pod, *v1.PersistentVolumeClaim, error) {
 	pvcArgs := &types.CreatePVCArgs{
 		GenerateName: originalPVCGenerateName,
+		RestoreSize:  args.PVCSize,
 		StorageClass: args.StorageClass,
 		Namespace:    args.Namespace,
 	}
@@ -245,6 +246,11 @@ func (s *snapshotRestoreSteps) SnapshotApplication(ctx context.Context, args *ty
 }
 
 func (s *snapshotRestoreSteps) RestoreApplication(ctx context.Context, args *types.CSISnapshotRestoreArgs, snapshot *snapv1.VolumeSnapshot) (*v1.Pod, *v1.PersistentVolumeClaim, error) {
+	restoreSize := snapshot.Status.RestoreSize
+	if args.PVCSize != nil && (restoreSize == nil || args.PVCSize.Cmp(*restoreSize) > 0) {
+		restoreSize = args.PVCSize
+	}
+
 	snapshotAPIGroup := "snapshot.storage.k8s.io"
 	snapshotKind := "VolumeSnapshot"
 	dataSource := &v1.TypedLocalObjectReference{
@@ -257,7 +263,7 @@ func (s *snapshotRestoreSteps) RestoreApplication(ctx context.Context, args *typ
 		StorageClass: args.StorageClass,
 		Namespace:    args.Namespace,
 		DataSource:   dataSource,
-		RestoreSize:  snapshot.Status.RestoreSize,
+		RestoreSize:  restoreSize,
 	}
 	pvc, err := s.createAppOps.CreatePVC(ctx, pvcArgs)
 	if err != nil {
