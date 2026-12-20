@@ -979,13 +979,18 @@ func (s *CSITestSuite) TestCSICheckPVCSize(c *C) {
 
 	for _, tc := range []struct {
 		restore     bool
+		request     *resource.Quantity
 		restoreSize *resource.Quantity
 		want        *resource.Quantity
 	}{
-		{false, nil, &requested},
-		{true, nil, &requested},
-		{true, &smaller, &requested},
-		{true, &larger, &larger},
+		{false, nil, nil, nil},
+		{true, nil, nil, nil},
+		{true, nil, &smaller, &smaller},
+		{false, &requested, nil, &requested},
+		{true, &requested, nil, &requested},
+		{true, &requested, &smaller, &requested},
+		{true, &requested, &requested, &requested},
+		{true, &requested, &larger, &larger},
 	} {
 		ctrl := gomock.NewController(c)
 		ops := mocks.NewMockApplicationCreator(ctrl)
@@ -993,11 +998,15 @@ func (s *CSITestSuite) TestCSICheckPVCSize(c *C) {
 		args := &types.CSISnapshotRestoreArgs{
 			StorageClass: "sc",
 			Namespace:    "ns",
-			PVCSize:      &requested,
+			PVCSize:      tc.request,
 		}
 
 		ops.EXPECT().CreatePVC(gomock.Any(), gomock.Any()).
 			Do(func(_ context.Context, pvc *types.CreatePVCArgs) {
+				if tc.want == nil {
+					c.Check(pvc.RestoreSize, IsNil)
+					return
+				}
 				c.Assert(pvc.RestoreSize, NotNil)
 				c.Check(pvc.RestoreSize.Cmp(*tc.want), Equals, 0)
 			}).Return(nil, fmt.Errorf("create pvc error"))
